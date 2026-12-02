@@ -8,10 +8,11 @@ This release is a minimal landing page and public process-liveness endpoint. No 
 
 ## Local development
 
-Install Node.js 22.x and npm. From the repository root:
+Install Node.js 22.12+ (within 22.x) and npm 11.21.0. From the repository root:
 
 ```sh
 nvm use
+npm install --global npm@11.21.0
 npm install
 npm run dev
 ```
@@ -28,7 +29,7 @@ npm run build
 node scripts/smoke.mjs
 ```
 
-Use `npm ci` after a reviewed package-lock.json is committed. The initial lockfile is not yet checked in; CI exports its generated copy as an artifact for review. Do not merge until the lockfile is committed and CI passes with npm ci.
+Use `npm ci` after a reviewed package-lock.json is committed. The initial lockfile is not yet checked in; generate it locally using the documented npm version. Do not merge until the lockfile is committed and CI passes with npm ci.
 
 ## Vercel
 

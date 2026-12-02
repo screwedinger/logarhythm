@@ -1,7 +1,7 @@
 name: CI
 on:
   push:
-    branches: [main, feat/project-bootstrap]
+    branches: [main]
   pull_request:
     branches: [main]
 permissions:
@@ -13,10 +13,14 @@ jobs:
     env:
       NEXT_TELEMETRY_DISABLED: "1"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
+      - name: Set npm version
+        run: npm install --global npm@11.21.0
       - name: Install dependencies
         run: |
           if test -f package-lock.json; then
@@ -24,12 +28,6 @@ jobs:
           else
             npm install
           fi
-      - name: Save initial lockfile for review
-        uses: actions/upload-artifact@v4
-        with:
-          name: npm-lockfile
-          path: package-lock.json
-          if-no-files-found: error
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
