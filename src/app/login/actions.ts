@@ -3,14 +3,26 @@ import {redirect} from "next/navigation";
 import {z} from "zod";
 import {serverClient} from "@/infrastructure/supabase/server";
 import {supabaseConfig} from "@/infrastructure/supabase/config";
+
+const credentials=z.object({email:z.string().trim().email().max(254),password:z.string().min(1).max(1024)});
 export async function signIn(form:FormData){
-  if(!supabaseConfig()) redirect("/login");
-  const parsed=z.object({email:z.string().trim().email().max(254),password:z.string().min(1).max(1024)}).safeParse({email:form.get("email"),password:form.get("password")});
+  if(!supabaseConfig()) redirect("/login?error=config");
+  const parsed=credentials.safeParse({email:form.get("email"),password:form.get("password")});
   if(!parsed.success) redirect("/login?error=invalid");
   const client=await serverClient();
   const {error}=await client.auth.signInWithPassword(parsed.data);
   if(error) redirect("/login?error=invalid");
   redirect("/workspace");
+}
+export async function signUp(form:FormData){
+  if(!supabaseConfig()) redirect("/login?mode=signup&error=config");
+  const parsed=credentials.extend({password:z.string().min(8).max(128)}).safeParse({email:form.get("email"),password:form.get("password")});
+  if(!parsed.success||parsed.data.password!==form.get("confirm")) redirect("/login?mode=signup&error=validation");
+  const client=await serverClient();
+  const {data,error}=await client.auth.signUp(parsed.data);
+  if(error) redirect("/login?mode=signup&error=signup");
+  if(data.session) redirect("/workspace");
+  redirect("/login?notice=confirm");
 }
 export async function signOut(){
   const client=await serverClient();
