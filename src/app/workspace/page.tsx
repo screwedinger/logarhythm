@@ -1,38 +1,22 @@
 import Link from "next/link";
-import {randomUUID} from "node:crypto";
-import {requireUser} from "@/infrastructure/supabase/server";
-import {amount,localDate} from "@/domain/nutrition/presentation";
-import {signOut} from "../login/actions";
-import {logWeight,voidMeal} from "./actions";
-import {Capture,type Food} from "./capture";
+import {redirect} from "next/navigation";
+import {serverClient} from "@/infrastructure/supabase/server";
+import {supabaseConfig} from "@/infrastructure/supabase/config";
+import {localDate} from "@/domain/nutrition/presentation";
+import {WorkspaceShell} from "./shell";
 export const dynamic="force-dynamic";
-const views=[["overview","Overview"],["log","Log meal"],["diary","Food diary"],["foods","Food library"],["body","Body metrics"]] as const;
-type Nutrient={nutrient_code:string;complete_amount:number|null;known_amount:number|null;unit:string;item_count:number;known_item_count:number};
-type Revision={id:string;meal_id:string;revision_no:number;meal_type:string;occurred_at:string;local_date:string;notes:string|null};
-type Weight={id:string;weight_kg:number;measured_at:string};
-export default async function Workspace({searchParams}:{searchParams:Promise<{view?:string;q?:string;page?:string;date?:string;error?:string;saved?:string}>}){
- const client=await requireUser();
- const p=await searchParams;const view=views.some(v=>v[0]===p.view)?p.view:"overview";
- const {data:owner,error:profileError}=await client.rpc("lr_profile");
- if(profileError||!owner)return <main className="lr-login"><section className="lr-panel"><h1>Workspace unavailable</h1><p>Could not initialize your profile. Try again or contact the administrator.</p><Link href="/workspace">Retry</Link><form action={signOut}><button>Sign out</button></form></section></main>;
- const {data:profile,error:profileReadError}=await client.from("profiles").select("timezone").eq("id",owner).single();
- if(profileReadError||!profile)return <main className="lr-login"><section className="lr-panel"><h1>Profile unavailable</h1><Link href="/workspace">Retry</Link></section></main>;
- const now=new Date();const today=localDate(profile.timezone,now);const date=typeof p.date==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(p.date)?p.date:today;
- const q=typeof p.q==="string"?p.q.trim().slice(0,80):"";const page=Math.max(0,Math.min(100,Math.floor(Number(p.page)||0)));
- const [nutrition,meals,weights,foodResult]=await Promise.all([
-   view==="overview"?client.from("daily_nutrition").select("nutrient_code,complete_amount,known_amount,unit,item_count,known_item_count").eq("owner_id",owner).eq("local_date",date):Promise.resolve({data:[],error:null}),
-   view==="overview"||view==="diary"?client.from("current_meal_revisions").select("id,meal_id,revision_no,meal_type,occurred_at,local_date,notes").eq("owner_id",owner).eq("state","logged").eq("local_date",date).order("occurred_at",{ascending:false}).limit(100):Promise.resolve({data:[],error:null}),
-   view==="body"||view==="overview"?client.from("weight_logs").select("id,weight_kg,measured_at").eq("owner_id",owner).order("measured_at",{ascending:false}).limit(view==="body"?90:1):Promise.resolve({data:[],error:null}),
-   view==="foods"||view==="log"?client.rpc("lr_search_foods",{p_query:q,p_limit:30,p_offset:page*30}):Promise.resolve({data:[],error:null})
- ]);
- const nutrients=(nutrition.data??[]) as Nutrient[];const revisions=(meals.data??[]) as Revision[];const weightRows=(weights.data??[]) as Weight[];const foods=(foodResult.data??[]) as Food[];
- const failed=Boolean(nutrition.error||meals.error||weights.error||foodResult.error);
- const time=(v:string)=>new Intl.DateTimeFormat("en-IN",{timeZone:profile.timezone,dateStyle:"medium",timeStyle:"short"}).format(new Date(v));
- const href=(v:string,pg=0)=>"/workspace?"+new URLSearchParams({view:v,q,page:String(pg),date}).toString();
- return <div className="lr-shell"><aside className="lr-sidebar"><Link href="/workspace" className="lr-brand">Loga<span>Rhythm.</span></Link><p className="lr-muted">PERSONAL WORKSPACE</p><nav aria-label="Workspace">{views.map(([id,label])=><Link key={id} href={"/workspace?view="+id} aria-current={view===id?"page":undefined}>{label}</Link>)}</nav><form action={signOut}><button>Sign out</button></form></aside><main className="lr-main"><header className="lr-head"><div><p className="lr-muted">NUTRITION / WORKSPACE</p><h1>{views.find(v=>v[0]===view)?.[1]}</h1></div><Link className="lr-primary" href="/workspace?view=log">+ Log meal</Link></header>{p.error&&<p role="alert" className="lr-notice">The request could not be completed. Check your inputs and try again.</p>}{p.saved&&<p role="status" className="lr-notice">Entry updated successfully.</p>}{failed&&<p role="alert" className="lr-notice">Some data could not load. Missing figures are not zero.</p>}{(view==="overview"||view==="diary")&&<form className="lr-inline" method="get"><input type="hidden" name="view" value={view}/><label>Diary date<input type="date" name="date" defaultValue={date}/></label><button>Go</button></form>}
- {view==="overview"&&<><section className="lr-stat-grid">{[["energy","Energy","kcal"],["protein","Protein","g"],["carbohydrate","Carbs","g"],["fat","Fat","g"]].map(([n,label,u])=>{const r=nutrients.find(v=>v.nutrient_code===n);return <div className="lr-panel" key={n}><p className="lr-muted">{label}</p><strong className="lr-number">{amount(r?.complete_amount??r?.known_amount)} <small>{u}</small></strong><small>{r?r.known_item_count===r.item_count?"All logged items covered":"Partial nutrient data":"No recorded value"}</small></div>})}</section><section className="lr-panel"><h2>Latest weight</h2><p className="lr-number">{amount(weightRows[0]?.weight_kg)} <small>kg</small></p><Link href="/workspace?view=body">Manage weight records</Link></section><section className="lr-panel"><h2>Nutrients · {date}</h2>{nutrients.length?<div className="lr-table-wrap"><table><thead><tr><th>Nutrient</th><th>Known intake</th><th>Coverage</th></tr></thead><tbody>{nutrients.map(n=><tr key={n.nutrient_code}><td>{n.nutrient_code.replaceAll("_"," ")}</td><td>{amount(n.known_amount)} {n.unit}</td><td>{n.known_item_count}/{n.item_count}</td></tr>)}</tbody></table></div>:<p className="lr-muted">Log a meal to see your nutritional totals.</p>}</section></>}
- {(view==="diary"||view==="overview")&&<section className="lr-panel"><h2>Meals · {date}</h2>{revisions.map(m=><article className="lr-item" key={m.id}><div className="lr-inline"><strong>{m.meal_type}</strong><small>{time(m.occurred_at)}</small><small>Revision {m.revision_no}</small></div>{m.notes&&<p>{m.notes}</p>}{view==="diary"&&<form action={voidMeal}><input type="hidden" name="key" value={randomUUID()}/><input type="hidden" name="at" value={m.occurred_at}/><input type="hidden" name="meal" value={m.meal_id}/><input type="hidden" name="revision" value={m.revision_no}/><button>Remove from diary</button></form>}</article>)}{!revisions.length&&!meals.error&&<p className="lr-muted">No meals recorded for this date.</p>}</section>}
- {(view==="foods"||view==="log")&&<><form method="get" className="lr-inline"><input type="hidden" name="view" value={view}/><label>Catalog search<input name="q" defaultValue={q} maxLength={80} placeholder="Rice, atta, boiled chana…"/></label><button>Search</button></form><div className="lr-inline">{page>0&&<Link href={href(view,page-1)}>Previous</Link>}<span className="lr-muted">Page {page+1}</span>{foods.length===30&&<Link href={href(view,page+1)}>Next</Link>}</div>{view==="log"?<Capture key={q+page} foods={foods} requestKey={randomUUID()} at={now.toISOString()}/>:<section className="lr-panel lr-table-wrap"><table><thead><tr><th>Food</th><th>State</th><th>kcal / 100 g</th><th>Protein / 100 g</th><th>Reference</th></tr></thead><tbody>{foods.map(f=><tr key={f.food_version_id}><td>{f.name}</td><td>{f.preparation}</td><td>{amount(f.per_100g.energy)}</td><td>{amount(f.per_100g.protein)} g</td><td>{f.source_reference?.startsWith("fdc:")?<a href={"https://fdc.nal.usda.gov/food-details/"+encodeURIComponent(f.source_reference.slice(4))+"/nutrients"} target="_blank" rel="noreferrer">{f.source_reference}</a>:f.source_reference??"—"}</td></tr>)}</tbody></table>{!foods.length&&!foodResult.error&&<p>No results.</p>}</section>}</>}
- {view==="body"&&<><section className="lr-panel"><h2>Record weight</h2><form action={logWeight} className="lr-inline"><input type="hidden" name="key" value={randomUUID()}/><input type="hidden" name="at" value={now.toISOString()}/><label>Weight (kg)<input type="number" name="kg" required min="1" max="1000" step=".01"/></label><button className="lr-primary">Save weight</button></form></section><section className="lr-panel"><h2>Recent measurements</h2>{weightRows.map(w=><div className="lr-item lr-inline" key={w.id}><strong>{amount(w.weight_kg)} kg</strong><small>{time(w.measured_at)}</small></div>)}{!weightRows.length&&!weights.error&&<p className="lr-muted">No measurements yet.</p>}</section></>}
- <footer className="lr-muted">Private workspace · Times shown in {profile.timezone} · Reference nutrition is not a clinical measurement.</footer></main></div>;
+export default async function Workspace({searchParams}:{searchParams:Promise<{view?:string;date?:string}>}){
+ const config=supabaseConfig();if(!config)redirect("/login");
+ const client=await serverClient();
+ const {data,error}=await client.auth.getClaims();
+ const userId=data?.claims.sub;if(error||!userId)redirect("/login");
+ let profile=await client.from("profiles").select("id,timezone").eq("auth_user_id",userId).maybeSingle();
+ if(!profile.error&&!profile.data){const r=await client.rpc("lr_profile");if(!r.error)profile=await client.from("profiles").select("id,timezone").eq("auth_user_id",userId).maybeSingle();}
+ if(profile.error||!profile.data)return <main className="lr-public lr-auth-light"><h1>Workspace unavailable</h1><Link href="/workspace">Retry</Link></main>;
+ const p=await searchParams;const now=new Date();const zone=profile.data.timezone;
+ const date=typeof p.date==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(p.date)&&!Number.isNaN(Date.parse(p.date))?p.date:localDate(zone,now);
+ const view=p.view==="diary"||p.view==="log"||p.view==="foods"||p.view==="body"?p.view:"overview";
+ const parts=new Intl.DateTimeFormat("en-CA",{timeZone:zone,hourCycle:"h23",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit"}).formatToParts(now);
+ const get=(t:string)=>parts.find(x=>x.type===t)?.value;
+ return <WorkspaceShell owner={profile.data.id} userId={userId} zone={zone} url={config.url} publicKey={config.key} initialView={view} initialDate={date} initialAt={get("year")+"-"+get("month")+"-"+get("day")+"T"+get("hour")+":"+get("minute")}/>;
 }
