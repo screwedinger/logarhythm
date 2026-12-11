@@ -19,3 +19,5 @@
 .lr-auth-content input{background:#fffef9;color:#182b24;border:1px solid #bac9ba;border-radius:7px;min-height:44px}
 .lr-auth-content .lr-public-button{width:100%}
 .lr-auth-message{font-size:.88rem;color:#40594b;line-height:1.5}
+
+.lr-auth-separator{display:flex;align-items:center;gap:12px;color:#40594b;font-size:.8rem}.lr-auth-separator:before,.lr-auth-separator:after{content:"";flex:1;height:1px;background:#d5dfd0}.lr-google-button{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:44px;background:#fffef9;color:#182b24;border:1px solid #bac9ba;border-radius:7px;font-size:.9rem;font-weight:600}.lr-google-button:hover{background:#eaece2}
